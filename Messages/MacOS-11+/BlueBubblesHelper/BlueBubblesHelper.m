@@ -1311,6 +1311,11 @@ ZKSwizzleInterface(BBH_FMFSessionDataManager, FMFSessionDataManager , NSObject)
 @implementation BBH_FMFSessionDataManager
 
 - (void)setLocations:(id)arg1 {
+    // Store the new locations first. Reading them before the original setter
+    // runs returns the previous set, so each update sent the one before it and
+    // the latest was never sent until another update came in.
+    ZKOrig(void, arg1);
+
     Class class = NSClassFromString(@"FMFSessionDataManager");
     NSSet* locations = [[class sharedInstance] locations];
     DLog("BLUEBUBBLESHELPER: Got new locations: %{public}@", locations);
@@ -1351,7 +1356,6 @@ ZKSwizzleInterface(BBH_FMFSessionDataManager, FMFSessionDataManager , NSObject)
             [[NetworkController sharedInstance] sendMessage: data];
         }
     }
-    return ZKOrig(void, arg1);
 }
 
 @end
