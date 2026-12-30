@@ -55,7 +55,7 @@ static os_log_t logger;
     }
     
     // initiate the 1st read request in anticipation
-    [asyncSocket readDataWithTimeout:(-1) tag:(1)];
+    [self readNextCommand];
 }
 
 - (void)sendMessage:(NSDictionary*)data {
@@ -75,14 +75,14 @@ static os_log_t logger;
 }
 
 #pragma mark - Private methods
+// The server ends every command with a line break. One read can hold several commands or only part of one,
+// so ask for exactly one line; the socket keeps anything after it for the next request.
+- (void)readNextCommand {
+    [asyncSocket readDataToData:[GCDAsyncSocket LFData] withTimeout:(-1) tag:(1)];
+}
+
 // The data from the server is in the form of a json string, so we need to convert it to a NSDictionary
 - (NSDictionary*) jsonDecode:(NSString*) json {
-    // For some reason the data is sometimes duplicated, so account for that
-    NSRange range = [json rangeOfString:@"}\n{"];
-    if (range.location != NSNotFound) {
-        json = [json substringWithRange:NSMakeRange(0, range.location + 1)];
-    }
-    
     NSError *error;
     NSData *jsonData = [json dataUsingEncoding:NSUTF8StringEncoding];
     NSDictionary *dictionary = [NSJSONSerialization JSONObjectWithData:jsonData options:kNilOptions error:&error];
@@ -108,7 +108,8 @@ static os_log_t logger;
     NSString* str = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     os_log(logger, "Received data from server:\r\n%{public}@\r\nwith tag: %{public}ld", str, tag);
     // initiate a new read request for the next data item
-    [asyncSocket readDataWithTimeout:(-1) tag:(1)];
+    [self readNextCommand];
+    if (str == nil) return;
     
     // parse and send the data to the handler
     NSDictionary* dictionary = [self jsonDecode:str];
@@ -120,6 +121,12 @@ static os_log_t logger;
     NSString *transaction = nil;
     if ([dictionary objectForKey:(@"transactionId")] != [NSNull null]) {
         transaction = dictionary[@"transactionId"];
+    }
+    // For some reason the data is sometimes duplicated, so don't act on the same transaction twice in a row
+    static NSString *lastTransaction = nil;
+    if (transaction != nil) {
+        if ([transaction isEqual:lastTransaction]) return;
+        lastTransaction = transaction;
     }
     
     @try {
